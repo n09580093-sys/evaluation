@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>إدارة تقييم المحاضر</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+  :root{--bg:#f4f5f7;--card:#fff;--ink:#1b1f24;--mute:#5d6672;--line:#dfe3e8;--acc:#1f5fbf;--accbg:#e8f0fc;--ok:#1d7a46;--okbg:#e6f4ec;--bad:#b3261e;--badbg:#fdecea;--warn:#8a5a00;--warnbg:#fff4dc}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",Tahoma,Arial,sans-serif;line-height:1.6;font-size:15px}
+  .wrap{max-width:1000px;margin:0 auto;padding:14px}
+  h1{font-size:20px;margin:0;font-weight:600}
+  h2{font-size:17px;margin:0 0 10px;font-weight:600}
+  h3{font-size:15px;margin:14px 0 6px;font-weight:600}
+  .top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 0 12px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .tab{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 14px;font-weight:600;color:var(--mute)}
+  .tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
+  button{font-family:inherit;font-size:14px;cursor:pointer}
+  .btn{border:0;border-radius:8px;background:var(--acc);color:#fff;font-weight:600;padding:9px 16px}
+  .btn.sec{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  .btn.red{background:var(--bad)}
+  .btn:disabled{opacity:.5;cursor:default}
+  .sm{padding:5px 10px;font-size:13px}
+  input[type=text],input[type=email],input[type=password],input[type=datetime-local],select{height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-family:inherit;font-size:14px;background:#fff;max-width:100%}
+  input[type=file]{font-size:14px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .msg{border-radius:8px;padding:9px 12px;margin:8px 0;font-size:14px}
+  .msg.bad{background:var(--badbg);color:var(--bad)} .msg.ok{background:var(--okbg);color:var(--ok)} .msg.warn{background:var(--warnbg);color:var(--warn)} .msg.info{background:var(--accbg);color:#16407f}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--mute);font-weight:500;white-space:nowrap}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .stat{background:var(--bg);border-radius:10px;padding:10px 12px}
+  .stat b{display:block;font-size:22px;font-weight:600}
+  .stat span{font-size:12.5px;color:var(--mute)}
+  .pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600}
+  .pill.ok{background:var(--okbg);color:var(--ok)} .pill.bad{background:var(--badbg);color:var(--bad)} .pill.warn{background:var(--warnbg);color:var(--warn)} .pill.mute{background:var(--bg);color:var(--mute)}
+  .chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:3px 11px;margin:2px;background:#fff;font-size:13px}
+  .chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+  .uni{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fff}
+  .uni>summary{cursor:pointer;padding:9px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;list-style:none}
+  .uni>summary::-webkit-details-marker{display:none}
+  .uni .body{padding:4px 12px 12px;border-top:1px solid var(--line)}
+  .sec-row{display:flex;gap:10px;padding:7px 0;border-bottom:1px dashed var(--line);align-items:flex-start}
+  .sec-row:last-child{border-bottom:0}
+  .sec-row .nm{min-width:150px;font-weight:600}
+  .x{color:var(--bad);cursor:pointer;margin-inline-start:4px;font-weight:700}
+  .mute{color:var(--mute)} .small{font-size:13px}
+  .scroll{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="app"></div></div>
+
+<script>
+const SB_URL = "https://szlvqiuxnuoreoukkrzb.supabase.co";
+const SB_KEY = "sb_publishable_las_Qg3ApOgeY5vsgthyJg_eLTrqSws";
+const REGIONS = [{ key: "north", label: "الشمال" }, { key: "center", label: "الوسط" }, { key: "south", label: "الجنوب" }];
+const regLabel = k => (REGIONS.find(r => r.key === k) || { label: k }).label;
+const sb = window.supabase.createClient(SB_URL, SB_KEY);
+const app = document.getElementById("app");
+
+const G = { roster: [], state: null, unis: [], tab: "lec", fileSug: {}, dirty: {}, lecDraft: null, marksDraft: null, report: null };
+
+/* ---------- helpers ---------- */
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const k in (attrs || {})) {
+    if (k === "class") n.className = attrs[k];
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), attrs[k]);
+    else if (k === "value") n.value = attrs[k];
+    else if (attrs[k] !== false && attrs[k] != null) n.setAttribute(k, attrs[k]);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+}
+const msg = (kind, t) => el("div", { class: "msg " + kind }, t);
+async function rpc(fn, args) {
+  const { data, error } = await sb.rpc(fn, args || {});
+  if (error) throw new Error(error.message || "خطأ");
+  return data;
+}
+function digits(s) {
+  return String(s == null ? "" : s).replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x6F0);
+}
+function norm(s) {
+  return digits(s).replace(/[ً-ٟـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+    .replace(/[^ء-يa-zA-Z0-9]+/g, " ").trim().toLowerCase();
+}
+function normUni(s) { return norm(s).replace(/\bجامعه\b/g, "").replace(/\s+/g, " ").trim(); }
+function bigrams(s) { const t = s.replace(/\s/g, ""), o = []; for (let i = 0; i < t.length - 1; i++) o.push(t.slice(i, i + 2)); return o; }
+function sim(a, b) {
+  const x = bigrams(a), y = bigrams(b);
+  if (!x.length || !y.length) return a === b ? 1 : 0;
+  const m = new Map(); y.forEach(g => m.set(g, (m.get(g) || 0) + 1));
+  let hit = 0; x.forEach(g => { if ((m.get(g) || 0) > 0) { hit++; m.set(g, m.get(g) - 1); } });
+  return 2 * hit / (x.length + y.length);
+}
+const WORDNUM = { اول: 1, الاول: 1, اولي: 1, الاولي: 1, ثاني: 2, الثاني: 2, ثانيه: 2, الثانيه: 2, ثالث: 3, الثالث: 3, ثالثه: 3, الثالثه: 3, رابع: 4, الرابع: 4, رابعه: 4, الرابعه: 4, خامس: 5, الخامس: 5, خامسه: 5, الخامسه: 5, سادس: 6, السادس: 6, سادسه: 6, السادسه: 6 };
+function secKey(s) {
+  const n = norm(s), d = n.match(/\d+/);
+  if (d) return "n" + parseInt(d[0], 10);
+  for (const w of n.split(" ")) if (WORDNUM[w]) return "n" + WORDNUM[w];
+  return "t" + n.replace(/\bشعبه\b/g, "").replace(/\s+/g, "");
+}
+function ampm(d) { return new Date(d).toLocaleString("ar-JO", { timeZone: "Asia/Amman", dateStyle: "medium", timeStyle: "short" }); }
+function toLocalInput(iso) {
+  if (!iso) return "";
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Amman", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso)).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+const fromLocalInput = v => v ? v + ":00+03:00" : null;
+async function chunked(rows, size, fn) { const out = []; for (let i = 0; i < rows.length; i += size) out.push(await fn(rows.slice(i, i + size))); return out; }
+function readSheets(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onerror = () => rej(new Error("تعذر قراءة الملف"));
+    fr.onload = () => { try { const wb = XLSX.read(fr.result, { type: "array" }); res(wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: "", raw: true }) }))); } catch (e) { rej(e); } };
+    fr.readAsArrayBuffer(file);
+  });
+}
+function findHeader(rows, tests) {
+  for (let r = 0; r < Math.min(rows.length, 15); r++) {
+    const cols = {}; let hits = 0;
+    rows[r].forEach((c, i) => { const t = norm(c); for (const k in tests) if (cols[k] == null && t && tests[k].test(t)) { cols[k] = i; hits++; } });
+    if (hits >= 2 || (hits >= 1 && Object.keys(tests).length === 1)) return { row: r, cols };
+  }
+  return null;
+}
+
+/* ---------- data ---------- */
+async function loadAll() {
+  const [roster, state] = await Promise.all([rpc("eval_admin_roster"), rpc("eval_admin_state")]);
+  G.roster = roster; G.state = state;
+  const m = new Map();
+  roster.forEach(r => {
+    const k = r.region_key + "|" + r.university;
+    if (!m.has(k)) m.set(k, { key: k, region_key: r.region_key, university: r.university, sections: [] });
+    m.get(k).sections.push({ section: r.section, students: r.students });
+  });
+  G.unis = [...m.values()].sort((a, b) => a.region_key.localeCompare(b.region_key) || a.university.localeCompare(b.university, "ar"));
+}
+const lecturersOf = u => (G.state.lecturers || []).filter(l => l.region_key === u.region_key && l.university === u.university);
+function mapOf(u, section) { return (G.state.map || []).filter(m => m.region_key === u.region_key && m.university === u.university && m.section === section).map(m => m.lecturer_id); }
+
+/* ---------- login ---------- */
+function screenLogin(err) {
+  const em = el("input", { type: "email", placeholder: "البريد", dir: "ltr" });
+  const pw = el("input", { type: "password", placeholder: "كلمة المرور", dir: "ltr" });
+  const b = el("button", { class: "btn" }, "دخول");
+  const go = async () => {
+    b.disabled = true;
+    const { error } = await sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value });
+    if (error) { b.disabled = false; return screenLogin("بيانات الدخول غير صحيحة."); }
+    start();
+  };
+  b.addEventListener("click", go);
+  pw.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  app.replaceChildren(el("div", { class: "card", style: "max-width:380px;margin:60px auto" },
+    el("h2", null, "إدارة تقييم المحاضر"), el("div", { class: "mute small", style: "margin-bottom:10px" }, "سجّل الدخول بنفس حساب منصة الحضور"),
+    el("div", { class: "row", style: "flex-direction:column;align-items:stretch" }, em, pw, b), err ? msg("bad", err) : null));
+}
+async function start() {
+  try {
+    const ok = await rpc("eval_admin_whoami");
+    if (!ok) { await sb.auth.signOut(); return screenLogin("هذا الحساب غير مدرج في قائمة الإدارة (eval_staff)."); }
+    await loadAll(); render();
+  } catch (e) { screenLogin("تعذر التحميل: " + e.message); }
+}
+
+/* ---------- layout ---------- */
+function render() {
+  const tabs = [["lec", "المحاضرون والربط"], ["marks", "العلامات"], ["win", "المواعيد"], ["sum", "ملخص"]];
+  app.replaceChildren(
+    el("div", { class: "top" }, el("h1", null, "إدارة تقييم المحاضر"),
+      el("button", { class: "btn sec sm", onclick: async () => { await sb.auth.signOut(); screenLogin(); } }, "خروج")),
+    el("div", { class: "tabs" }, tabs.map(([k, t]) => el("button", { class: "tab" + (G.tab === k ? " on" : ""), onclick: () => { G.tab = k; render(); } }, t))),
+    el("div", { id: "view" }));
+  const v = document.getElementById("view");
+  ({ lec: viewLecturers, marks: viewMarks, win: viewWindows, sum: viewSummary })[G.tab](v);
+}
+
+/* ---------- lecturers: upload ---------- */
+function viewLecturers(v) {
+  const up = el("div", { class: "card" }, el("h2", null, "1) رفع ملف المحاضرين"),
+    el("div", { class: "mute small", style: "margin-bottom:8px" }, "ملف Excel فيه أعمدة: الجامعة، المحاضر، والشعبة (اختياري)، والإقليم (اختياري). يمكن أن يتكرر اسم الجامعة في عدة صفوف."));
+  const out = el("div", null);
+  up.append(el("input", { type: "file", accept: ".xlsx,.xls,.csv", onchange: e => e.target.files[0] && parseLecturers(e.target.files[0], out) }), out);
+  if (G.lecDraft) renderLecDraft(out);
+  v.append(up, mappingCard());
+}
+
+async function parseLecturers(file, out) {
+  out.replaceChildren(msg("info", "جارٍ القراءة..."));
+  try {
+    const sheets = await readSheets(file), entries = [];
+    for (const sh of sheets) {
+      const h = findHeader(sh.rows, { lec: /محاضر|مدرس|دكتور|lecturer|instructor/, uni: /جامعه|university/, sec: /شعبه|section/, reg: /اقليم|region/ });
+      if (!h || h.cols.lec == null || h.cols.uni == null) continue;
+      let lastUni = "", lastReg = "";
+      for (let r = h.row + 1; r < sh.rows.length; r++) {
+        const row = sh.rows[r];
+        const uni = String(row[h.cols.uni] || "").trim() || lastUni, reg = h.cols.reg != null ? (String(row[h.cols.reg] || "").trim() || lastReg) : "";
+        if (String(row[h.cols.uni] || "").trim()) lastUni = uni;
+        if (reg) lastReg = reg;
+        const name = String(row[h.cols.lec] || "").replace(/\s+/g, " ").trim();
+        const sec = h.cols.sec != null ? String(row[h.cols.sec] || "").trim() : "";
+        if (!name || !uni) continue;
+        name.split(/\s*[\/\n،]\s*|\s+و\s+(?=د\.|الدكتور|م\.)/).map(s => s.trim()).filter(Boolean).forEach(nm => entries.push({ uni, reg, name: nm, sec }));
+      }
+    }
+    if (!entries.length) { out.replaceChildren(msg("bad", "لم أجد أعمدة «الجامعة» و«المحاضر» في الملف. تأكد من وجود صف عناوين.")); return; }
+    const byUni = new Map();
+    entries.forEach(e => { if (!byUni.has(e.uni)) byUni.set(e.uni, []); byUni.get(e.uni).push(e); });
+    const idx = G.unis.map(u => ({ u, n: normUni(u.university) }));
+    const groups = [...byUni.entries()].map(([uni, list]) => {
+      const n = normUni(uni);
+      let best = null, bs = 0, exact = idx.filter(x => x.n === n);
+      if (exact.length) { best = exact; bs = 1; }
+      else {
+        const part = idx.filter(x => x.n && n && (x.n.includes(n) || n.includes(x.n)));
+        if (part.length === 1) { best = part; bs = 0.95; }
+        else { idx.forEach(x => { const s = sim(n, x.n); if (s > bs) { bs = s; best = [x]; } }); }
+      }
+      return { file: uni, list, pick: best && best.length === 1 && bs >= 0.6 ? best[0].u.key : "", score: bs, sure: bs >= 0.95 && best && best.length === 1 };
+    });
+    G.lecDraft = { groups, saved: false };
+    renderLecDraft(out);
+  } catch (e) { out.replaceChildren(msg("bad", "تعذر قراءة الملف: " + e.message)); }
+}
+
+function renderLecDraft(out) {
+  const d = G.lecDraft, unsure = d.groups.filter(g => !g.sure);
+  const total = d.groups.reduce((a, g) => a + g.list.length, 0);
+  const box = [el("div", { class: "msg info" }, `${d.groups.length} جامعة في الملف، ${total} محاضرًا. ${d.groups.length - unsure.length} طابقت تلقائيًا، و${unsure.length} تحتاج مراجعتك.`)];
+  if (unsure.length) {
+    const t = el("table", null, el("tr", null, el("th", null, "اسمها في الملف"), el("th", null, "المحاضرون"), el("th", null, "الجامعة في المنصة")));
+    unsure.forEach(g => {
+      const s = el("select", { onchange: e => { g.pick = e.target.value; } }, el("option", { value: "" }, "— تجاهل هذه الجامعة —"),
+        G.unis.map(u => el("option", { value: u.key }, regLabel(u.region_key) + " · " + u.university)));
+      s.value = g.pick;
+      t.append(el("tr", null, el("td", null, g.file), el("td", null, g.list.map(x => x.name).join("، ")), el("td", null, s)));
+    });
+    box.push(el("div", { class: "scroll" }, t));
+  }
+  const save = el("button", { class: "btn", style: "margin-top:10px", onclick: async () => {
+    save.disabled = true; save.textContent = "جارٍ الحفظ...";
+    try {
+      const rows = [], sug = {};
+      d.groups.forEach(g => {
+        const u = G.unis.find(x => x.key === g.pick); if (!u) return;
+        g.list.forEach(e => { rows.push({ region_key: u.region_key, university: u.university, name: e.name }); if (e.sec) { (sug[u.key] = sug[u.key] || {}); (sug[u.key][e.sec] = sug[u.key][e.sec] || []).push(e.name); } });
+      });
+      const res = await chunked(rows, 400, c => rpc("eval_admin_save_lecturers", { p_rows: c }));
+      G.fileSug = Object.assign(G.fileSug, sug);
+      const added = res.reduce((a, r) => a + (r.added || 0), 0);
+      G.lecDraft = null; await loadAll(); render();
+      document.getElementById("view").prepend(msg("ok", `تم حفظ المحاضرين: أُضيف ${added} جديد، وتم تجاهل المكرر. أكمل ربط الشعب أدناه.`));
+    } catch (e) { save.disabled = false; save.textContent = "حفظ المحاضرين"; out.append(msg("bad", "تعذر الحفظ: " + e.message)); }
+  } }, "حفظ المحاضرين");
+  box.push(save);
+  out.replaceChildren(...box);
+}
+
+/* ---------- lecturers: section mapping ---------- */
+function effectiveMap(u) {
+  const key = u.key, out = {};
+  const saved = G.dirty[key];
+  const lecs = lecturersOf(u);
+  u.sections.forEach(s => {
+    if (saved && saved[s.section]) { out[s.section] = [...saved[s.section]]; return; }
+    const have = mapOf(u, s.section);
+    if (have.length) { out[s.section] = have; return; }
+    const sug = G.fileSug[key];
+    if (sug && lecs.length > 1) {
+      const sk = secKey(s.section), names = new Set();
+      Object.keys(sug).forEach(fs => { if (secKey(fs) === sk) sug[fs].forEach(n => names.add(n)); });
+      const ids = lecs.filter(l => names.has(l.name)).map(l => l.id);
+      if (ids.length) { out[s.section] = ids; (G.dirty[key] = G.dirty[key] || {})[s.section] = ids; return; }
+    }
+    out[s.section] = [];
+  });
+  return out;
+}
+function uniStatus(u) {
+  const lecs = lecturersOf(u);
+  if (!lecs.length) return { t: "بلا محاضرين", c: "bad", ok: false };
+  const m = effectiveMap(u), anyMapped = Object.values(m).some(a => a.length);
+  if (lecs.length === 1 && !anyMapped) return { t: "محاضر واحد (تلقائي)", c: "ok", ok: true };
+  const missing = u.sections.filter(s => !m[s.section].length).length;
+  if (missing) return { t: `${missing} شعبة بلا محاضر`, c: "warn", ok: false };
+  return { t: "مكتمل", c: "ok", ok: true };
+}
+function mappingCard() {
+  const c = el("div", { class: "card" }, el("h2", null, "2) ربط الشعب بالمحاضرين"),
+    el("div", { class: "mute small" }, "اضغط على اسم المحاضر ليُربط بالشعبة (يمكن أكثر من محاضر للشعبة، فيقيّمهم الطالب جميعًا). الجامعة التي فيها محاضر واحد فقط لا تحتاج ربطًا."));
+  const q = el("input", { type: "text", placeholder: "بحث باسم الجامعة" });
+  const only = el("input", { type: "checkbox" });
+  const list = el("div", { style: "margin-top:10px" });
+  const draw = () => {
+    const term = normUni(q.value);
+    list.replaceChildren(...G.unis.filter(u => (!term || normUni(u.university).includes(term)) && (!only.checked || !uniStatus(u).ok))
+      .map(u => uniBlock(u, draw)));
+  };
+  q.addEventListener("input", draw); only.addEventListener("change", draw);
+  const bad = G.unis.filter(u => !uniStatus(u).ok).length;
+  c.append(el("div", { class: "row", style: "margin:8px 0" }, q, el("label", { class: "small" }, only, " الناقص فقط"),
+    el("span", { class: "pill " + (bad ? "warn" : "ok") }, bad ? `${bad} جامعة تحتاج استكمالًا` : "كل الجامعات مكتملة")), list);
+  draw();
+  return c;
+}
+function uniBlock(u, redraw) {
+  const st = uniStatus(u), lecs = lecturersOf(u), m = effectiveMap(u);
+  const det = el("details", { class: "uni" });
+  const dirty = !!G.dirty[u.key];
+  det.append(el("summary", null, el("b", null, u.university), el("span", { class: "pill mute" }, regLabel(u.region_key)),
+    el("span", { class: "pill " + st.c }, st.t), el("span", { class: "mute small" }, `${lecs.length} محاضر · ${u.sections.length} شعبة`), dirty ? el("span", { class: "pill warn" }, "تعديل غير محفوظ") : null));
+  const body = el("div", { class: "body" });
+  if (lecs.length) {
+    body.append(el("div", { class: "small mute", style: "margin-top:8px" }, "المحاضرون: "), el("div", null, lecs.map(l => el("span", { class: "chip" }, l.name, el("span", { class: "x", title: "حذف المحاضر", onclick: async () => {
+      if (!confirm("حذف المحاضر " + l.name + "؟")) return;
+      try { const r = await rpc("eval_admin_delete_lecturer", { p_id: l.id }); if (!r.ok) return alert("لا يمكن الحذف: للمحاضر تقييمات مسجّلة."); await loadAll(); render(); } catch (e) { alert(e.message); }
+    } }, "×")))));
+    const many = lecs.length > 1;
+    if (many) u.sections.forEach(s => {
+      const cur = new Set(m[s.section]);
+      body.append(el("div", { class: "sec-row" }, el("div", { class: "nm" }, s.section, el("div", { class: "mute small", style: "font-weight:400" }, s.students + " طالب")),
+        el("div", null, lecs.map(l => el("button", { class: "chip" + (cur.has(l.id) ? " on" : ""), onclick: () => {
+          const d = (G.dirty[u.key] = G.dirty[u.key] || {}); const set = new Set(d[s.section] || m[s.section]);
+          set.has(l.id) ? set.delete(l.id) : set.add(l.id); d[s.section] = [...set]; redraw();
+          const again = [...document.querySelectorAll("details.uni")].find(x => x.querySelector("b").textContent === u.university); if (again) again.open = true;
+        } }, l.name)))));
+    });
+    else body.append(el("div", { class: "msg info" }, "هذه الجامعة فيها محاضر واحد، فيُقيَّم تلقائيًا لكل شعبها."));
+    if (many) body.append(el("button", { class: "btn sm", style: "margin-top:8px", onclick: async () => {
+      try {
+        const rows = u.sections.map(s => ({ region_key: u.region_key, university: u.university, section: s.section, lecturer_ids: m[s.section] }));
+        await rpc("eval_admin_save_map", { p_rows: rows }); delete G.dirty[u.key]; await loadAll(); render();
+      } catch (e) { alert("تعذر الحفظ: " + e.message); }
+    } }, "حفظ ربط هذه الجامعة"));
+  } else body.append(el("div", { class: "msg warn" }, "لا محاضرين لهذه الجامعة بعد. ارفع ملف المحاضرين."));
+  det.append(body);
+  return det;
+}
+
+/* ---------- marks ---------- */
+function viewMarks(v) {
+  const uniSel = el("select", null, el("option", { value: "" }, "كل الجامعات (الشيت يضم أكثر من جامعة)"),
+    G.unis.map(u => el("option", { value: u.university }, regLabel(u.region_key) + " · " + u.university)));
+  const out = el("div", null);
+  v.append(el("div", { class: "card" }, el("h2", null, "رفع العلامات"),
+    el("div", { class: "msg info" }, "أعمدة الشيت: الرقم الجامعي، التجميع (من 60)، الفاينال. الفاينال 0 أو فارغ يعني أنه لم يتقدم للامتحان، وأي رقم أكبر من 0 يعني أنه تقدم. يمكن رفع التجميع أولًا ثم الفاينال لاحقًا، والرفع الثاني يكمل الأول ولا يمسح شيئًا."),
+    el("div", { class: "row", style: "margin:8px 0" }, el("span", null, "جامعة الشيت:"), uniSel),
+    el("input", { type: "file", accept: ".xlsx,.xls,.csv", onchange: e => e.target.files[0] && parseMarks(e.target.files[0], uniSel, out) }), out));
+  if (G.marksDraft) renderMarksDraft(out, uniSel);
+}
+async function parseMarks(file, uniSel, out) {
+  out.replaceChildren(msg("info", "جارٍ القراءة..."));
+  try {
+    const sheets = await readSheets(file);
+    let pick = null;
+    for (const sh of sheets) { const h = findHeader(sh.rows, { id: /رقم|id|جامعي|student/, cw: /تجميع|coursework|اعمال|60/, fm: /فاينال|نهائي|final|نهايه/ }); if (h && h.cols.id != null && (h.cols.cw != null || h.cols.fm != null)) { pick = { sh, h }; break; } }
+    if (!pick) { out.replaceChildren(msg("bad", "لم أجد أعمدة «الرقم الجامعي» و«التجميع» أو «الفاينال». تأكد من وجود صف عناوين.")); return; }
+    const { sh, h } = pick, seen = new Map(), bad = [];
+    const hdr = sh.rows[h.row].map(c => norm(c)), specific = hdr.findIndex(t => /جامعي|student|^id$/.test(t));
+    if (specific >= 0) h.cols.id = specific;
+    let dup = 0;
+    for (let r = h.row + 1; r < sh.rows.length; r++) {
+      const row = sh.rows[r];
+      const id = digits(row[h.cols.id]).replace(/\.0+$/, "").replace(/\s+/g, "");
+      if (!id) continue;
+      const num = (v, max, label) => {
+        const t = digits(v).trim();
+        if (t === "") return null;
+        if (/^(غ|غائب|absent|غياب)$/i.test(t)) return 0;
+        const x = Number(t);
+        if (!isFinite(x) || x < 0 || x > max) { bad.push(`${id}: ${label} = «${t}»`); return undefined; }
+        return x;
+      };
+      const cw = h.cols.cw != null ? num(row[h.cols.cw], 60, "التجميع") : null;
+      const fm = h.cols.fm != null ? num(row[h.cols.fm], 100, "الفاينال") : null;
+      if (cw === undefined || fm === undefined) continue;
+      if (seen.has(id)) dup++;
+      seen.set(id, { student_id: id, coursework: cw, final_mark: fm });
+    }
+    const rows = [...seen.values()];
+    G.marksDraft = { rows, bad, dup, cols: { cw: h.cols.cw != null, fm: h.cols.fm != null } };
+    renderMarksDraft(out, uniSel);
+  } catch (e) { out.replaceChildren(msg("bad", "تعذر قراءة الملف: " + e.message)); }
+}
+function renderMarksDraft(out, uniSel) {
+  const d = G.marksDraft, r = d.rows;
+  const withFinal = r.filter(x => x.final_mark != null), sat = withFinal.filter(x => x.final_mark > 0).length;
+  const stats = el("div", { class: "grid", style: "margin:10px 0" },
+    [["الصفوف الصالحة", r.length], ["لها تجميع", r.filter(x => x.coursework != null).length], ["لها فاينال", withFinal.length], ["تقدموا (فاينال > 0)", sat], ["لم يتقدموا (0)", withFinal.length - sat], ["مكررة في الملف", d.dup]]
+      .map(([t, n]) => el("div", { class: "stat" }, el("b", null, String(n)), el("span", null, t))));
+  const box = [stats];
+  if (d.bad.length) box.push(msg("warn", `${d.bad.length} قيمة غير صالحة تم تخطي صفوفها: ` + d.bad.slice(0, 6).join(" ، ") + (d.bad.length > 6 ? " ..." : "")));
+  const b = el("button", { class: "btn", disabled: !r.length, onclick: async () => {
+    b.disabled = true; b.textContent = "جارٍ الحفظ...";
+    try {
+      const res = await chunked(r, 1500, c => rpc("eval_admin_save_marks", { p_rows: c, p_university: uniSel.value }));
+      const saved = res.reduce((a, x) => a + x.saved, 0), unknown = res.reduce((a, x) => a + x.unknown, 0), sample = res.flatMap(x => x.unknown_sample || []).slice(0, 15);
+      G.marksDraft = null; out.replaceChildren(msg("ok", `تم حفظ ${saved} صفًّا.`),
+        unknown ? msg("warn", `${unknown} رقمًا جامعيًا غير موجود في كشف الحضور${uniSel.value ? " لهذه الجامعة" : ""} (غالبًا منسحبون أو خطأ في الرقم). أمثلة: ${sample.join("، ")}`) : msg("ok", "كل الأرقام موجودة في كشف الحضور."));
+      await loadAll();
+    } catch (e) { b.disabled = false; b.textContent = "حفظ العلامات"; out.append(msg("bad", "تعذر الحفظ: " + e.message)); }
+  } }, "حفظ العلامات");
+  box.push(b);
+  out.replaceChildren(...box);
+}
+
+/* ---------- windows ---------- */
+function winState(w) { const n = Date.now(); return n < new Date(w.opens_at) ? ["لم يُفتح", "warn"] : n > new Date(w.closes_at) ? ["أُغلق", "bad"] : ["مفتوح الآن", "ok"]; }
+function viewWindows(v) {
+  const wins = G.state.windows || [];
+  const regRows = REGIONS.map(r => {
+    const w = wins.find(x => x.region_key === r.key && x.university === "");
+    const a = el("input", { type: "datetime-local", value: toLocalInput(w && w.opens_at) }), z = el("input", { type: "datetime-local", value: toLocalInput(w && w.closes_at) });
+    const st = w ? winState(w) : ["غير مضبوط", "mute"];
+    return el("tr", null, el("td", null, el("b", null, r.label)), el("td", null, a), el("td", null, z), el("td", null, el("span", { class: "pill " + st[1] }, st[0])),
+      el("td", null, el("button", { class: "btn sm", onclick: async () => {
+        if (!a.value || !z.value) return alert("حدد وقت الفتح والإغلاق.");
+        try { await rpc("eval_admin_save_windows", { p_rows: [{ region_key: r.key, university: "", opens_at: fromLocalInput(a.value), closes_at: fromLocalInput(z.value) }] }); await loadAll(); render(); } catch (e) { alert("تعذر الحفظ: " + e.message); }
+      } }, "حفظ"), w ? el("button", { class: "btn sec sm", style: "margin-inline-start:6px", onclick: async () => { if (confirm("إلغاء موعد " + r.label + "؟ سيُغلق التقييم عندهم.")) { await rpc("eval_admin_delete_window", { p_region: r.key, p_university: "" }); await loadAll(); render(); } } }, "إلغاء") : null));
+  });
+  const ov = wins.filter(w => w.university !== "");
+  const uSel = el("select", null, G.unis.map(u => el("option", { value: u.key }, regLabel(u.region_key) + " · " + u.university)));
+  const oa = el("input", { type: "datetime-local" }), oz = el("input", { type: "datetime-local" });
+  v.append(
+    el("div", { class: "card" }, el("h2", null, "موعد كل إقليم"),
+      el("div", { class: "mute small", style: "margin-bottom:8px" }, "الأوقات بتوقيت عمّان. قبل وقت الفتح يرى الطالب رسالة انتظار، وبعد الإغلاق رسالة انتهاء. لا يُفتح التقييم لإقليم بلا موعد."),
+      el("div", { class: "scroll" }, el("table", null, el("tr", null, el("th", null, "الإقليم"), el("th", null, "يفتح"), el("th", null, "يُغلق"), el("th", null, "الحالة"), el("th", null)), regRows))),
+    el("div", { class: "card" }, el("h2", null, "استثناء لجامعة بعينها"),
+      el("div", { class: "mute small", style: "margin-bottom:8px" }, "يتقدم على موعد الإقليم لهذه الجامعة فقط."),
+      el("div", { class: "row" }, uSel, oa, oz, el("button", { class: "btn sm", onclick: async () => {
+        const u = G.unis.find(x => x.key === uSel.value); if (!u || !oa.value || !oz.value) return alert("اختر الجامعة وحدد الوقتين.");
+        try { await rpc("eval_admin_save_windows", { p_rows: [{ region_key: u.region_key, university: u.university, opens_at: fromLocalInput(oa.value), closes_at: fromLocalInput(oz.value) }] }); await loadAll(); render(); } catch (e) { alert("تعذر الحفظ: " + e.message); }
+      } }, "إضافة")),
+      ov.length ? el("div", { class: "scroll", style: "margin-top:10px" }, el("table", null, el("tr", null, el("th", null, "الجامعة"), el("th", null, "يفتح"), el("th", null, "يُغلق"), el("th", null, "الحالة"), el("th", null)),
+        ov.map(w => { const st = winState(w); return el("tr", null, el("td", null, w.university), el("td", null, ampm(w.opens_at)), el("td", null, ampm(w.closes_at)), el("td", null, el("span", { class: "pill " + st[1] }, st[0])),
+          el("td", null, el("button", { class: "btn sec sm", onclick: async () => { await rpc("eval_admin_delete_window", { p_region: w.region_key, p_university: w.university }); await loadAll(); render(); } }, "حذف"))); }))) : null));
+}
+
+/* ---------- summary ---------- */
+function viewSummary(v) {
+  const s = G.state, lecs = s.lecturers || [], resp = lecs.reduce((a, l) => a + l.responses, 0);
+  const incomplete = G.unis.filter(u => !uniStatus(u).ok);
+  v.append(el("div", { class: "card" }, el("h2", null, "نظرة سريعة"),
+    el("div", { class: "grid" }, [["الجامعات", G.unis.length], ["المحاضرون", lecs.length], ["جامعات تحتاج استكمالًا", incomplete.length], ["علامات مرفوعة", s.marks.rows], ["منها فاينال", s.marks.final], ["تقييمات مسجّلة", resp]]
+      .map(([t, n]) => el("div", { class: "stat" }, el("b", null, String(n)), el("span", null, t))))),
+    incomplete.length ? el("div", { class: "card" }, el("h2", null, "جامعات تحتاج استكمال المحاضرين أو الربط"),
+      el("div", { class: "scroll" }, el("table", null, incomplete.map(u => el("tr", null, el("td", null, regLabel(u.region_key)), el("td", null, u.university), el("td", null, el("span", { class: "pill " + uniStatus(u).c }, uniStatus(u).t))))))) : msg("ok", "كل الجامعات مكتملة المحاضرين والربط."),
+    el("div", { class: "msg info" }, "نتائج التقييم وخلاصة الفاينال والحرمان تظهر في لوحة التحكم (تبويبان للقراءة فقط)."));
+}
+
+/* ---------- boot ---------- */
+(async () => {
+  const { data } = await sb.auth.getSession();
+  if (data && data.session) start(); else screenLogin();
+})();
+</script>
+</body>
+</html>
